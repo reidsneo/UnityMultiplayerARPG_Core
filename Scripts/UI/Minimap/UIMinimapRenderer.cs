@@ -63,6 +63,12 @@ namespace MultiplayerARPG
         [Tooltip("Marker's anchor min, max and pivot must be 0.5")]
         public RectTransform neutralMarkerPrefab;
         public Vector3 neutralRotateOffsets = Vector3.zero;
+        [Tooltip("Marker's anchor min, max and pivot must be 0.5. Shown at the point-click move destination")]
+        public RectTransform destinationMarker;
+        public Vector3 destinationRotateOffsets = Vector3.zero;
+        public Sprite destinationMarkerSprite;
+        [Tooltip("When disabled, this component only manages UI markers and leaves an existing minimap image/render texture unchanged")]
+        public bool updateMinimapSprite = true;
         public MapMarkerPrefabData[] mapMarkerPrefabs = new MapMarkerPrefabData[0];
 
         [Space]
@@ -146,40 +152,34 @@ namespace MultiplayerARPG
                 return;
             _markContainersPrepared = true;
 
-            imageMinimap.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
-            imageMinimap.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
-            imageMinimap.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-
             _mapMarkerContainer = new GameObject("_mapMarkerContainer", typeof(RectTransform)).GetComponent<RectTransform>();
-            _mapMarkerContainer.SetParent(imageMinimap.transform);
+            _mapMarkerContainer.SetParent(imageMinimap.transform, false);
             _mapMarkerContainer.anchorMin = new Vector2(0.5f, 0.5f);
             _mapMarkerContainer.anchorMax = new Vector2(0.5f, 0.5f);
             _mapMarkerContainer.pivot = new Vector2(0.5f, 0.5f);
-            _mapMarkerContainer.sizeDelta = imageMinimap.rectTransform.rect.size;
             _mapMarkerContainer.anchoredPosition = Vector2.zero;
             _mapMarkerContainer.transform.localScale = Vector3.one;
 
             _nonPlayingCharacterMarkerContainer = new GameObject("_nonPlayingCharacterMarkerContainer", typeof(RectTransform)).GetComponent<RectTransform>();
-            _nonPlayingCharacterMarkerContainer.SetParent(imageMinimap.transform);
+            _nonPlayingCharacterMarkerContainer.SetParent(imageMinimap.transform, false);
             _nonPlayingCharacterMarkerContainer.anchorMin = new Vector2(0.5f, 0.5f);
             _nonPlayingCharacterMarkerContainer.anchorMax = new Vector2(0.5f, 0.5f);
             _nonPlayingCharacterMarkerContainer.pivot = new Vector2(0.5f, 0.5f);
-            _nonPlayingCharacterMarkerContainer.sizeDelta = imageMinimap.rectTransform.rect.size;
             _nonPlayingCharacterMarkerContainer.anchoredPosition = Vector2.zero;
             _nonPlayingCharacterMarkerContainer.transform.localScale = Vector3.one;
 
             _playingCharacterMarkerContainer = new GameObject("_playingCharacterMarkerContainer", typeof(RectTransform)).GetComponent<RectTransform>();
-            _playingCharacterMarkerContainer.SetParent(imageMinimap.transform);
+            _playingCharacterMarkerContainer.SetParent(imageMinimap.transform, false);
             _playingCharacterMarkerContainer.anchorMin = new Vector2(0.5f, 0.5f);
             _playingCharacterMarkerContainer.anchorMax = new Vector2(0.5f, 0.5f);
             _playingCharacterMarkerContainer.pivot = new Vector2(0.5f, 0.5f);
-            _playingCharacterMarkerContainer.sizeDelta = imageMinimap.rectTransform.rect.size;
             _playingCharacterMarkerContainer.anchoredPosition = Vector2.zero;
             _playingCharacterMarkerContainer.transform.localScale = Vector3.one;
+            SyncMarkerContainersToMinimapRect();
 
             if (followingCameraMarker != null)
             {
-                followingCameraMarker.SetParent(_playingCharacterMarkerContainer.transform);
+                followingCameraMarker.SetParent(_playingCharacterMarkerContainer.transform, false);
                 followingCameraMarker.anchorMin = new Vector2(0.5f, 0.5f);
                 followingCameraMarker.anchorMax = new Vector2(0.5f, 0.5f);
                 followingCameraMarker.pivot = new Vector2(0.5f, 0.5f);
@@ -189,12 +189,69 @@ namespace MultiplayerARPG
 
             if (playingCharacterMarker != null)
             {
-                playingCharacterMarker.SetParent(_playingCharacterMarkerContainer.transform);
+                playingCharacterMarker.SetParent(_playingCharacterMarkerContainer.transform, false);
                 playingCharacterMarker.anchorMin = new Vector2(0.5f, 0.5f);
                 playingCharacterMarker.anchorMax = new Vector2(0.5f, 0.5f);
                 playingCharacterMarker.pivot = new Vector2(0.5f, 0.5f);
                 playingCharacterMarker.anchoredPosition = Vector2.zero;
                 playingCharacterMarker.transform.localScale = Vector3.one;
+            }
+
+            if (destinationMarker != null)
+            {
+                destinationMarker.SetParent(_nonPlayingCharacterMarkerContainer, false);
+                destinationMarker.anchorMin = new Vector2(0.5f, 0.5f);
+                destinationMarker.anchorMax = new Vector2(0.5f, 0.5f);
+                destinationMarker.pivot = new Vector2(0.5f, 0.5f);
+                destinationMarker.anchoredPosition = Vector2.zero;
+                destinationMarker.transform.localScale = Vector3.one;
+                destinationMarker.gameObject.SetActive(false);
+            }
+        }
+
+        protected virtual void PrepareDestinationMarker()
+        {
+            if (destinationMarker != null)
+                return;
+            GameObject markerObject = new GameObject("_destinationMarker", typeof(RectTransform), typeof(Image));
+            destinationMarker = markerObject.GetComponent<RectTransform>();
+            Image markerImage = markerObject.GetComponent<Image>();
+            markerImage.color = Color.yellow;
+            markerImage.sprite = destinationMarkerSprite;
+            markerImage.raycastTarget = false;
+            destinationMarker.sizeDelta = new Vector2(12f, 12f);
+            destinationMarker.SetParent(_nonPlayingCharacterMarkerContainer, false);
+            destinationMarker.anchorMin = new Vector2(0.5f, 0.5f);
+            destinationMarker.anchorMax = new Vector2(0.5f, 0.5f);
+            destinationMarker.pivot = new Vector2(0.5f, 0.5f);
+            destinationMarker.anchoredPosition = Vector2.zero;
+            destinationMarker.transform.localScale = Vector3.one;
+            destinationMarker.gameObject.SetActive(false);
+        }
+
+        protected virtual Vector2 GetMinimapRectSize()
+        {
+            Rect rect = imageMinimap.rectTransform.rect;
+            return new Vector2(Mathf.Abs(rect.width), Mathf.Abs(rect.height));
+        }
+
+        protected virtual void SyncMarkerContainersToMinimapRect()
+        {
+            Vector2 size = GetMinimapRectSize();
+            if (_mapMarkerContainer != null)
+            {
+                _mapMarkerContainer.sizeDelta = size;
+                _mapMarkerContainer.anchoredPosition = Vector2.zero;
+            }
+            if (_nonPlayingCharacterMarkerContainer != null)
+            {
+                _nonPlayingCharacterMarkerContainer.sizeDelta = size;
+                _nonPlayingCharacterMarkerContainer.anchoredPosition = Vector2.zero;
+            }
+            if (_playingCharacterMarkerContainer != null)
+            {
+                _playingCharacterMarkerContainer.sizeDelta = size;
+                _playingCharacterMarkerContainer.anchoredPosition = Vector2.zero;
             }
         }
 
@@ -240,7 +297,7 @@ namespace MultiplayerARPG
 
             if (imageMinimap != null)
             {
-                if (changeOccurs)
+                if (changeOccurs && updateMinimapSprite)
                 {
                     Sprite spr = null;
                     switch (type)
@@ -258,8 +315,10 @@ namespace MultiplayerARPG
                 if (!imageMinimap.gameObject.activeSelf)
                     imageMinimap.gameObject.SetActive(true);
 
-                float imageSizeX = imageMinimap.rectTransform.sizeDelta.x;
-                float imageSizeY = imageMinimap.rectTransform.sizeDelta.y;
+                SyncMarkerContainersToMinimapRect();
+                Vector2 imageSize = GetMinimapRectSize();
+                float imageSizeX = imageSize.x;
+                float imageSizeY = imageSize.y;
                 float minImageSize = Mathf.Min(imageSizeX, imageSizeY);
 
                 CurrentSizeRate = -(minImageSize / maxBoundsSize);
@@ -275,7 +334,7 @@ namespace MultiplayerARPG
 
                 if (followingCameraMarker != null)
                 {
-                    IGameplayCameraController gameplayCamera = BasePlayerCharacterController.Singleton.GetComponent<IGameplayCameraController>();
+                    IGameplayCameraController gameplayCamera = BasePlayerCharacterController.Singleton != null ? BasePlayerCharacterController.Singleton.GetComponent<IGameplayCameraController>() : null;
                     if (gameplayCamera != null)
                         SetMarkerPositionAndRotation(followingCameraMarker, playingCharacterTransform.position, gameplayCamera.CameraTransform.eulerAngles, CurrentSizeRate, followingCameraRotateOffsets);
                     else
@@ -287,6 +346,8 @@ namespace MultiplayerARPG
                     SetMarkerPositionAndRotation(playingCharacterMarker, playingCharacterTransform, CurrentSizeRate, playingCharacterRotateOffsets);
                 }
 
+                UpdateDestinationMarker(CurrentSizeRate);
+
                 if (mode == MinimapMode.Default)
                 {
                     imageMinimap.transform.localPosition = Vector2.zero;
@@ -297,8 +358,8 @@ namespace MultiplayerARPG
                     {
                         // marker map pos
                         GetMarkerPositionAndAngles(playingCharacterTransform.position, playingCharacterTransform.eulerAngles, CurrentSizeRate, followingCameraRotateOffsets, out Vector3 markerPosition, out _);
-                        float calcX = (markerPosition.x + (imageMinimap.rectTransform.sizeDelta.x * 0.5f)) / imageMinimap.rectTransform.sizeDelta.x;
-                        float calcY = (markerPosition.y + (imageMinimap.rectTransform.sizeDelta.y * 0.5f)) / imageMinimap.rectTransform.sizeDelta.y;
+                        float calcX = (markerPosition.x + (imageSizeX * 0.5f)) / imageSizeX;
+                        float calcY = (markerPosition.y + (imageSizeY * 0.5f)) / imageSizeY;
                         scrollRectMinimap.normalizedPosition = new Vector2(calcX, calcY);
                     }
                     else
@@ -319,6 +380,22 @@ namespace MultiplayerARPG
                         imageMinimap.transform.localPosition = -new Vector2(x * CurrentSizeRate, y * CurrentSizeRate);
                     }
                 }
+            }
+        }
+
+        protected virtual void UpdateDestinationMarker(float sizeRate)
+        {
+            PrepareDestinationMarker();
+            Vector3? destPosition = BasePlayerCharacterController.Singleton != null ? BasePlayerCharacterController.Singleton.Destination : null;
+            if (destPosition.HasValue)
+            {
+                if (!destinationMarker.gameObject.activeSelf)
+                    destinationMarker.gameObject.SetActive(true);
+                SetMarkerPositionAndRotation(destinationMarker, destPosition.Value, Vector3.zero, sizeRate, destinationRotateOffsets);
+            }
+            else if (destinationMarker.gameObject.activeSelf)
+            {
+                destinationMarker.gameObject.SetActive(false);
             }
         }
 
@@ -523,7 +600,7 @@ namespace MultiplayerARPG
         protected void SetMarkerPositionAndRotation(RectTransform markerTransform, Vector3 position, Vector3 eulerAngles, float sizeRate, Vector3 markerRotateOffsets)
         {
             GetMarkerPositionAndAngles(position, eulerAngles, sizeRate, markerRotateOffsets, out Vector3 markerPosition, out Vector3 markerEulerAngles);
-            markerTransform.localPosition = markerPosition;
+            markerTransform.anchoredPosition = new Vector2(markerPosition.x, markerPosition.y);
             markerTransform.localEulerAngles = markerEulerAngles;
         }
 

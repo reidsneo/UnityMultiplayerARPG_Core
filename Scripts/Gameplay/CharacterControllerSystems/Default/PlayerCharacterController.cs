@@ -2,6 +2,7 @@
 using Insthync.ManagedUpdating;
 using LiteNetLibManager;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Serialization;
 
 namespace MultiplayerARPG
@@ -56,6 +57,18 @@ namespace MultiplayerARPG
         [Tooltip("The object which will represent where character is moving to")]
         [SerializeField]
         protected GameObject targetObjectPrefab;
+
+        [Header("Destination Indicator Settings")]
+        [SerializeField]
+        protected bool showDestinationIndicators = true;
+        [SerializeField]
+        protected Color destinationIndicatorColor = new Color(1f, 0.8f, 0.05f, 1f);
+        [SerializeField]
+        protected float destinationPathYOffset = 0.08f;
+        [SerializeField]
+        protected float destinationWaypointSpacing = 1.5f;
+        [SerializeField]
+        protected float destinationPathRefreshInterval = 0.15f;
 
         [Header("Building Settings")]
         [SerializeField]
@@ -135,6 +148,7 @@ namespace MultiplayerARPG
         public override float AssignedCameraRotationSpeedScale { get; set; }
         public override bool AssignedEnableWallHitSpring { get; set; }
         public GameObject CacheTargetObject { get; protected set; }
+        public override Vector3? Destination => _destination;
 
         // Input & control states variables
         protected Vector3? _destination;
@@ -151,6 +165,17 @@ namespace MultiplayerARPG
         protected InputStateManager _findEnemyInput;
         protected InputStateManager _exitVehicleInput;
         protected InputStateManager _switchEquipWeaponSetInput;
+        protected Transform _destinationPathRoot;
+        protected Transform _destinationArrow;
+        protected TextMesh _destinationDistanceText;
+        protected LineRenderer _destinationLineRenderer;
+        protected Material _destinationIndicatorMaterial;
+        protected Material _destinationPathMaterial;
+        protected NavMeshPath _destinationNavMeshPath;
+        protected readonly System.Collections.Generic.List<GameObject> _destinationWaypointDots = new System.Collections.Generic.List<GameObject>();
+        protected float _destinationPathRefreshCountdown;
+        protected float _destinationPathDistance;
+        protected Vector3? _lastVisualizedDestination;
 
         protected override void Awake()
         {
@@ -199,6 +224,7 @@ namespace MultiplayerARPG
                 CacheTargetObject = Instantiate(targetObjectPrefab);
                 CacheTargetObject.SetActive(false);
             }
+            SetupDestinationIndicators();
             // Setup activate distance
             if (distanceToActivateByActivateKey <= 0f)
                 distanceToActivateByActivateKey = GameInstance.Singleton.conversationDistance;
@@ -246,6 +272,12 @@ namespace MultiplayerARPG
             base.OnDestroy();
             if (CacheTargetObject != null)
                 Destroy(CacheTargetObject.gameObject);
+            if (_destinationPathRoot != null)
+                Destroy(_destinationPathRoot.gameObject);
+            if (_destinationIndicatorMaterial != null)
+                Destroy(_destinationIndicatorMaterial);
+            if (_destinationPathMaterial != null)
+                Destroy(_destinationPathMaterial);
             if (ActivatableEntityDetector != null)
                 Destroy(ActivatableEntityDetector.gameObject);
             if (ItemDropEntityDetector != null)
@@ -287,6 +319,7 @@ namespace MultiplayerARPG
                 if (Vector3.Distance(_destination.Value, MovementTransform.position) < StoppingDistance + 0.5f)
                     _destination = null;
             }
+            UpdateDestinationIndicators();
 
             float deltaTime = Time.deltaTime;
             _activateInput.OnUpdate(deltaTime);
@@ -523,6 +556,287 @@ namespace MultiplayerARPG
             if (isLeftHand)
                 weaponHandlingState |= WeaponHandlingState.IsLeftHand;
             return weaponHandlingState;
+        }
+
+        protected virtual void SetupDestinationIndicators()
+        {
+            if (!showDestinationIndicators)
+                return;
+
+            _destinationNavMeshPath = new NavMeshPath();
+            _destinationIndicatorMaterial = CreateDestinationMaterial(destinationIndicatorColor);
+            _destinationPathMaterial = CreateDestinationMaterial(new Color(destinationIndicatorColor.r, destinationIndicatorColor.g, destinationIndicatorColor.b, 0.8f));
+
+            if (CacheTargetObject == null)
+            {
+                CacheTargetObject = new GameObject("TargetObject");
+                CacheTargetObject.SetActive(false);
+            }
+
+            HideFlatTargetObjectRenderers();
+            CreateDestinationArrow();
+            CreateDestinationDistanceText();
+            CreateDestinationPathRenderer();
+        }
+
+        protected virtual Material CreateDestinationMaterial(Color color)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+                shader = Shader.Find("Unlit/Color");
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
+
+            Material material = new Material(shader);
+            if (material.HasProperty("_BaseColor"))
+                material.SetColor("_BaseColor", color);
+            if (material.HasProperty("_Color"))
+                material.SetColor("_Color", color);
+            return material;
+        }
+
+        protected virtual void HideFlatTargetObjectRenderers()
+        {
+            if (CacheTargetObject == null)
+                return;
+
+            Projector[] projectors = CacheTargetObject.GetComponentsInChildren<Projector>(true);
+            for (int i = 0; i < projectors.Length; ++i)
+                projectors[i].enabled = false;
+
+            SpriteRenderer[] spriteRenderers = CacheTargetObject.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < spriteRenderers.Length; ++i)
+                spriteRenderers[i].enabled = false;
+        }
+
+        protected virtual void CreateDestinationArrow()
+        {
+            GameObject arrowRoot = new GameObject("_DestinationArrow");
+            arrowRoot.transform.SetParent(CacheTargetObject.transform, false);
+            arrowRoot.transform.localPosition = Vector3.zero;
+            arrowRoot.transform.localRotation = Quaternion.identity;
+            arrowRoot.transform.localScale = Vector3.one;
+            _destinationArrow = arrowRoot.transform;
+
+            GameObject cone = new GameObject("Cone", typeof(MeshFilter), typeof(MeshRenderer));
+            cone.transform.SetParent(_destinationArrow, false);
+            cone.GetComponent<MeshFilter>().sharedMesh = CreateDownArrowConeMesh(0.16f, 0.5f, 24);
+            cone.GetComponent<MeshRenderer>().sharedMaterial = _destinationIndicatorMaterial;
+
+            GameObject shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            shaft.name = "Shaft";
+            shaft.transform.SetParent(_destinationArrow, false);
+            shaft.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            shaft.transform.localScale = new Vector3(0.04f, 0.18f, 0.04f);
+            shaft.GetComponent<MeshRenderer>().sharedMaterial = _destinationIndicatorMaterial;
+            Collider shaftCollider = shaft.GetComponent<Collider>();
+            if (shaftCollider != null)
+                Destroy(shaftCollider);
+        }
+
+        protected virtual Mesh CreateDownArrowConeMesh(float radius, float height, int segments)
+        {
+            Mesh mesh = new Mesh();
+            Vector3[] vertices = new Vector3[segments + 2];
+            int[] triangles = new int[segments * 6];
+            vertices[0] = new Vector3(0f, destinationPathYOffset + 0.02f, 0f);
+            vertices[segments + 1] = new Vector3(0f, height, 0f);
+            for (int i = 0; i < segments; ++i)
+            {
+                float angle = (Mathf.PI * 2f * i) / segments;
+                vertices[i + 1] = new Vector3(Mathf.Cos(angle) * radius, height, Mathf.Sin(angle) * radius);
+            }
+
+            int triangleIndex = 0;
+            for (int i = 0; i < segments; ++i)
+            {
+                int current = i + 1;
+                int next = ((i + 1) % segments) + 1;
+                triangles[triangleIndex++] = 0;
+                triangles[triangleIndex++] = next;
+                triangles[triangleIndex++] = current;
+                triangles[triangleIndex++] = segments + 1;
+                triangles[triangleIndex++] = current;
+                triangles[triangleIndex++] = next;
+            }
+
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        protected virtual void CreateDestinationDistanceText()
+        {
+            GameObject textObject = new GameObject("_DestinationDistance", typeof(TextMesh));
+            textObject.transform.SetParent(CacheTargetObject.transform, false);
+            textObject.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+            _destinationDistanceText = textObject.GetComponent<TextMesh>();
+            _destinationDistanceText.anchor = TextAnchor.MiddleCenter;
+            _destinationDistanceText.alignment = TextAlignment.Center;
+            _destinationDistanceText.characterSize = 0.05f;
+            _destinationDistanceText.fontSize = 48;
+            _destinationDistanceText.color = Color.white;
+            _destinationDistanceText.text = string.Empty;
+        }
+
+        protected virtual void CreateDestinationPathRenderer()
+        {
+            _destinationPathRoot = new GameObject("_DestinationPath").transform;
+            _destinationLineRenderer = _destinationPathRoot.gameObject.AddComponent<LineRenderer>();
+            _destinationLineRenderer.sharedMaterial = _destinationPathMaterial;
+            _destinationLineRenderer.startColor = destinationIndicatorColor;
+            _destinationLineRenderer.endColor = destinationIndicatorColor;
+            _destinationLineRenderer.startWidth = 0.04f;
+            _destinationLineRenderer.endWidth = 0.04f;
+            _destinationLineRenderer.numCapVertices = 2;
+            _destinationLineRenderer.numCornerVertices = 2;
+            _destinationLineRenderer.useWorldSpace = true;
+            _destinationLineRenderer.positionCount = 0;
+            _destinationPathRoot.gameObject.SetActive(false);
+        }
+
+        protected virtual void UpdateDestinationIndicators()
+        {
+            if (!showDestinationIndicators)
+                return;
+
+            bool hasDestination = _destination.HasValue && PlayingCharacterEntity != null;
+            if (CacheTargetObject != null && CacheTargetObject.activeSelf != hasDestination)
+                CacheTargetObject.SetActive(hasDestination);
+            if (_destinationPathRoot != null && _destinationPathRoot.gameObject.activeSelf != hasDestination)
+                _destinationPathRoot.gameObject.SetActive(hasDestination);
+
+            if (!hasDestination)
+            {
+                _lastVisualizedDestination = null;
+                _destinationPathRefreshCountdown = 0f;
+                if (_destinationLineRenderer != null)
+                    _destinationLineRenderer.positionCount = 0;
+                SetWaypointDotCount(0);
+                return;
+            }
+
+            Vector3 destination = _destination.Value;
+            if (CacheTargetObject != null)
+                CacheTargetObject.transform.position = destination;
+
+            _destinationPathRefreshCountdown -= Time.deltaTime;
+            if (!_lastVisualizedDestination.HasValue ||
+                Vector3.Distance(_lastVisualizedDestination.Value, destination) > 0.05f ||
+                _destinationPathRefreshCountdown <= 0f)
+            {
+                RebuildDestinationPath(destination);
+                _lastVisualizedDestination = destination;
+                _destinationPathRefreshCountdown = destinationPathRefreshInterval;
+            }
+
+            UpdateDestinationDistanceText();
+        }
+
+        protected virtual void RebuildDestinationPath(Vector3 destination)
+        {
+            Vector3 start = MovementTransform.position;
+            Vector3[] corners = new Vector3[] { start, destination };
+            if (CurrentGameInstance.DimensionType == DimensionType.Dimension3D &&
+                NavMesh.CalculatePath(start, destination, NavMesh.AllAreas, _destinationNavMeshPath) &&
+                _destinationNavMeshPath.status != NavMeshPathStatus.PathInvalid &&
+                _destinationNavMeshPath.corners.Length > 1)
+            {
+                corners = _destinationNavMeshPath.corners;
+            }
+
+            _destinationPathDistance = CalculatePathDistance(corners);
+            UpdateLineRenderer(corners);
+            UpdateWaypointDots(corners);
+        }
+
+        protected virtual float CalculatePathDistance(Vector3[] corners)
+        {
+            float distance = 0f;
+            for (int i = 1; i < corners.Length; ++i)
+                distance += Vector3.Distance(corners[i - 1], corners[i]);
+            return distance;
+        }
+
+        protected virtual void UpdateLineRenderer(Vector3[] corners)
+        {
+            if (_destinationLineRenderer == null)
+                return;
+
+            _destinationLineRenderer.positionCount = corners.Length;
+            for (int i = 0; i < corners.Length; ++i)
+                _destinationLineRenderer.SetPosition(i, GetDestinationIndicatorPosition(corners[i]));
+        }
+
+        protected virtual void UpdateWaypointDots(Vector3[] corners)
+        {
+            System.Collections.Generic.List<Vector3> positions = new System.Collections.Generic.List<Vector3>();
+            float nextDistance = destinationWaypointSpacing;
+            float walkedDistance = 0f;
+            for (int i = 1; i < corners.Length; ++i)
+            {
+                Vector3 from = corners[i - 1];
+                Vector3 to = corners[i];
+                float segmentLength = Vector3.Distance(from, to);
+                if (segmentLength <= 0.01f)
+                    continue;
+                while (walkedDistance + segmentLength >= nextDistance)
+                {
+                    float t = (nextDistance - walkedDistance) / segmentLength;
+                    positions.Add(Vector3.Lerp(from, to, t));
+                    nextDistance += destinationWaypointSpacing;
+                }
+                walkedDistance += segmentLength;
+            }
+
+            SetWaypointDotCount(positions.Count);
+            for (int i = 0; i < positions.Count; ++i)
+            {
+                GameObject dot = _destinationWaypointDots[i];
+                dot.transform.position = GetDestinationIndicatorPosition(positions[i]);
+                dot.SetActive(true);
+            }
+        }
+
+        protected virtual Vector3 GetDestinationIndicatorPosition(Vector3 position)
+        {
+            position.y += destinationPathYOffset;
+            return position;
+        }
+
+        protected virtual void SetWaypointDotCount(int count)
+        {
+            while (_destinationWaypointDots.Count < count)
+                _destinationWaypointDots.Add(CreateWaypointDot());
+
+            for (int i = 0; i < _destinationWaypointDots.Count; ++i)
+                _destinationWaypointDots[i].SetActive(i < count);
+        }
+
+        protected virtual GameObject CreateWaypointDot()
+        {
+            GameObject dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dot.name = "_DestinationWaypointDot";
+            dot.transform.SetParent(_destinationPathRoot, true);
+            dot.transform.localScale = Vector3.one * 0.12f;
+            dot.GetComponent<MeshRenderer>().sharedMaterial = _destinationIndicatorMaterial;
+            Collider dotCollider = dot.GetComponent<Collider>();
+            if (dotCollider != null)
+                Destroy(dotCollider);
+            return dot;
+        }
+
+        protected virtual void UpdateDestinationDistanceText()
+        {
+            if (_destinationDistanceText == null)
+                return;
+
+            _destinationDistanceText.text = Mathf.Max(0, Mathf.CeilToInt(_destinationPathDistance)) + "m";
+            Transform cameraTransform = CacheGameplayCameraController != null ? CacheGameplayCameraController.CameraTransform : null;
+            if (cameraTransform != null)
+                _destinationDistanceText.transform.rotation = Quaternion.LookRotation(_destinationDistanceText.transform.position - cameraTransform.position, Vector3.up);
         }
     }
 }

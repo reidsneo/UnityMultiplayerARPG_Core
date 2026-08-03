@@ -1,5 +1,6 @@
 ﻿using Insthync.CameraAndInput;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace MultiplayerARPG
 {
@@ -390,11 +391,23 @@ namespace MultiplayerARPG
         /// <param name="targetPosition"></param>
         protected virtual void OnPointClickOnGround(Vector3 targetPosition)
         {
-            if (Vector3.Distance(MovementTransform.position, targetPosition) > MIN_START_MOVE_DISTANCE)
+            if (TryGetDestinationPosition(targetPosition, out Vector3 destination) &&
+                Vector3.Distance(MovementTransform.position, destination) > MIN_START_MOVE_DISTANCE)
             {
-                _destination = targetPosition;
-                PlayingCharacterEntity.PointClickMovement(targetPosition);
+                _destination = destination;
+                PlayingCharacterEntity.PointClickMovement(destination);
             }
+        }
+
+        protected virtual bool TryGetDestinationPosition(Vector3 targetPosition, out Vector3 destination)
+        {
+            destination = targetPosition;
+            if (CurrentGameInstance.DimensionType == DimensionType.Dimension2D)
+                return true;
+            if (!NavMesh.SamplePosition(targetPosition, out NavMeshHit navHit, 5f, NavMesh.AllAreas))
+                return false;
+            destination = navHit.position;
+            return true;
         }
 
         protected virtual void SetTarget(ITargetableEntity entity, TargetActionType targetActionType, bool checkControllerMode = true)

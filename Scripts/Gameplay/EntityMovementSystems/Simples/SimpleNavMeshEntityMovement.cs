@@ -414,6 +414,11 @@ namespace MultiplayerARPG
                 return;
             using (s_UpdateProfilerMarker.Auto())
             {
+                if (CacheNavMeshAgent.enabled && !CacheNavMeshAgent.isOnNavMesh)
+                {
+                    if (NavMesh.SamplePosition(EntityTransform.position, out NavMeshHit hit, 100f, NavMesh.AllAreas))
+                        CacheNavMeshAgent.Warp(hit.position);
+                }
                 float deltaTime = Time.deltaTime;
                 UpdateMovement(deltaTime);
                 UpdateRotation(deltaTime);
