@@ -20,6 +20,8 @@ namespace MultiplayerARPG
         protected const float MIN_MAGNITUDE_TO_DETERMINE_MOVING = 0.01f;
         protected const float MIN_DIRECTION_SQR_MAGNITUDE = 0.0001f;
         protected const float MIN_DISTANCE_TO_TELEPORT = 0.1f;
+        protected const float REMOTE_STATIONARY_DURATION = 0.15f;
+        protected const float MIN_REMOTE_MOVEMENT_SQR_MAGNITUDE = 0.000001f;
         protected static readonly ProfilerMarker s_UpdateProfilerMarker = new ProfilerMarker("SimpleNavMeshEntityMovement - Update");
 
         [Header("Movement Settings")]
@@ -63,6 +65,9 @@ namespace MultiplayerARPG
 
         // Interpolation Data
         protected SortedList<uint, System.ValueTuple<MovementState, ExtraMovementState>> _interpExtra = new SortedList<uint, System.ValueTuple<MovementState, ExtraMovementState>>();
+        protected Vector3 _lastInterpolatedPosition;
+        protected float _remoteStationaryDuration;
+        protected bool _hasLastInterpolatedPosition;
 
         private void Awake()
         {
@@ -101,6 +106,8 @@ namespace MultiplayerARPG
         public override void OnSetOwnerClient(bool isOwnerClient)
         {
             CacheNavMeshAgent.enabled = CanSimulateMovement();
+            _hasLastInterpolatedPosition = false;
+            _remoteStationaryDuration = 0f;
         }
 
         private void OnEnable()
@@ -176,6 +183,28 @@ namespace MultiplayerARPG
                     ExtraMovementState = states.Item2;
                 }
             }
+
+            Vector3 interpolatedPosition = EntityTransform.position;
+            if (_hasLastInterpolatedPosition &&
+                (interpolatedPosition - _lastInterpolatedPosition).sqrMagnitude <= MIN_REMOTE_MOVEMENT_SQR_MAGNITUDE)
+            {
+                _remoteStationaryDuration += Time.unscaledDeltaTime;
+                if (_remoteStationaryDuration >= REMOTE_STATIONARY_DURATION)
+                {
+                    MovementState &= ~(MovementState.Forward |
+                        MovementState.Backward |
+                        MovementState.Left |
+                        MovementState.Right |
+                        MovementState.Up |
+                        MovementState.Down);
+                }
+            }
+            else
+            {
+                _remoteStationaryDuration = 0f;
+            }
+            _lastInterpolatedPosition = interpolatedPosition;
+            _hasLastInterpolatedPosition = true;
         }
 
         public void ApplyForce(ApplyMovementForceMode mode, Vector3 direction, ApplyMovementForceSourceType sourceType, int sourceDataId, int sourceLevel, float force, float deceleration, float duration)
@@ -431,6 +460,9 @@ namespace MultiplayerARPG
             if (IsPreparingToTeleport)
                 return;
 
+            MovementState previousMovementState = MovementState;
+            ExtraMovementState previousExtraMovementState = ExtraMovementState;
+
             ApplyMovementForceMode replaceMovementForceApplierMode = ApplyMovementForceMode.Default;
             // Update force applying
             // Dashing
@@ -500,7 +532,7 @@ namespace MultiplayerARPG
                 else
                 {
                     // Moving by clicked position
-                    bool isMoving = CacheNavMeshAgent.velocity.magnitude > MIN_MAGNITUDE_TO_DETERMINE_MOVING;
+                    bool isMoving = !isStationary && CacheNavMeshAgent.velocity.magnitude > MIN_MAGNITUDE_TO_DETERMINE_MOVING;
                     MovementState |= isMoving ? MovementState.Forward : MovementState.None;
                     ExtraMovementState = this.ValidateExtraMovementState(MovementState, _tempExtraMovementState);
                     CacheNavMeshAgent.speed = Entity.GetMoveSpeed(MovementState, ExtraMovementState);
@@ -509,6 +541,9 @@ namespace MultiplayerARPG
                         _targetYAngle = Quaternion.LookRotation(CacheNavMeshAgent.velocity.normalized).eulerAngles.y;
                 }
             }
+
+            if (MovementState != previousMovementState || ExtraMovementState != previousExtraMovementState)
+                NetworkedTransform.ForceSyncOnNextTick();
         }
 
         public void UpdateRotation(float deltaTime)

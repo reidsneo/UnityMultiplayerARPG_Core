@@ -394,6 +394,12 @@ namespace MultiplayerARPG
 
         protected override void ReadExtraEnterGameResponse(AckResponseCode responseCode, EnterGameResponseMessage response, NetDataReader reader)
         {
+            if (reader == null)
+            {
+                base.ReadExtraEnterGameResponse(responseCode, response, reader);
+                return;
+            }
+
             UITextKeys responseMessage = (UITextKeys)reader.GetPackedUShort();
             if (responseMessage == UITextKeys.NONE)
             {
@@ -415,6 +421,9 @@ namespace MultiplayerARPG
 
         protected override void ReadExtraClientReadyResponse(AckResponseCode responseCode, EmptyMessage response, NetDataReader reader)
         {
+            if (reader == null)
+                return;
+
             UITextKeys responseMessage = (UITextKeys)reader.GetPackedUShort();
             if (responseMessage == UITextKeys.NONE)
                 return;

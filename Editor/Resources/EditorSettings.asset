@@ -12,8 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b96d619dcc7054ab49206dcda0dd592d, type: 3}
   m_Name: EditorSettings
   m_EditorClassIdentifier: 
-  workingDatabase: {fileID: 0}
+  workingDatabase: {fileID: 11400000, guid: fd643476638500f4787a8199dffc69e2, type: 2}
   socketEnhancerTypeTitles:
   - Red
   - Green
   - Blue
+  clientBuildProfileName: Web - Desktop - Development
+  serverBuildProfileName: Default

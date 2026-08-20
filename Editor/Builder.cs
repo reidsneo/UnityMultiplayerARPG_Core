@@ -3,6 +3,7 @@ using System.IO;
 using UnityEditor;
 #if !DISABLE_ADDRESSABLES
 using UnityEditor.AddressableAssets;
+using UnityEditor.AddressableAssets.Build;
 using UnityEditor.AddressableAssets.Settings;
 #endif
 using UnityEditor.Build.Pipeline.Utilities;
@@ -13,10 +14,10 @@ namespace MultiplayerARPG
 {
     public static class Builder
     {
-        public static void Build(BuildTarget target, StandaloneBuildSubtarget subTarget)
+        public static void Build(BuildTarget target, StandaloneBuildSubtarget subTarget, string defaultOutputPath = null, bool? defaultCleanContent = null, string defaultExeName = null, bool buildAddressables = true)
         {
-            string outputPath = $"./Builds/{target}";
-            string exeName = "Build.exe";
+            string outputPath = string.IsNullOrEmpty(defaultOutputPath) ? $"./Builds/{target}" : defaultOutputPath;
+            string exeName = string.IsNullOrEmpty(defaultExeName) ? "Build.exe" : defaultExeName;
             string bundleVersion = PlayerSettings.bundleVersion;
             string addressableProfileName = "Default";
             bool developmentMode = false;
@@ -29,7 +30,7 @@ namespace MultiplayerARPG
             string keyaliasPass = PlayerSettings.Android.keyaliasPass;
             bool buildAppBundle = EditorUserBuildSettings.buildAppBundle;
 
-            bool cleanContent = false;
+            bool cleanContent = defaultCleanContent ?? target == BuildTarget.WebGL;
             bool purgeCache = false;
             bool generateMapServerDockerfile = false;
             int mapServerPortInDockerfile = 6000;
@@ -87,6 +88,19 @@ namespace MultiplayerARPG
                 return;
             }
 
+            if (EditorUserBuildSettings.activeBuildTarget != target)
+            {
+                BuildTargetGroup targetGroup = BuildPipeline.GetBuildTargetGroup(target);
+                Debug.Log($"Switching active build target from {EditorUserBuildSettings.activeBuildTarget} to {target} before build.");
+                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(targetGroup, target))
+                {
+                    Debug.LogError($"Failed to switch active build target to {target}.");
+                    if (Application.isBatchMode)
+                        EditorApplication.Exit(1);
+                    return;
+                }
+            }
+
             switch (target)
             {
                 case BuildTarget.Android:
@@ -115,23 +129,30 @@ namespace MultiplayerARPG
             }
 
 #if UNITY_2021_1_OR_NEWER
+            string locationPathName = target == BuildTarget.WebGL
+                ? outputPath
+                : Path.Combine(outputPath, exeName);
+
             BuildPlayerOptions options = new BuildPlayerOptions
             {
                 target = target,
                 options = developmentMode ? BuildOptions.Development : BuildOptions.None,
                 subtarget = (int)subTarget,
-                locationPathName = Path.Combine(outputPath, exeName),
+                locationPathName = locationPathName,
                 scenes = scenes.ToArray(),
             };
 
             if (enableDeepProfilingSupport && developmentMode)
                 options.options |= BuildOptions.EnableDeepProfilingSupport;
+
+            if (target == BuildTarget.WebGL && cleanContent)
+                options.options |= BuildOptions.CleanBuildCache;
 #else
             BuildPlayerOptions options = new BuildPlayerOptions
             {
                 target = target,
                 options = BuildOptions.None,
-                locationPathName = Path.Combine(outputPath, exeName),
+                locationPathName = target == BuildTarget.WebGL ? outputPath : Path.Combine(outputPath, exeName),
                 scenes = scenes.ToArray(),
             };
 #endif
@@ -141,18 +162,38 @@ namespace MultiplayerARPG
             string profileId = settings.profileSettings.GetProfileId(addressableProfileName);
             settings.activeProfileId = profileId;
             AddressableAssetSettings.PlayerBuildOption preChangeBuildOption = settings.BuildAddressablesWithPlayerBuild;
-            settings.BuildAddressablesWithPlayerBuild = AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer;
+            settings.BuildAddressablesWithPlayerBuild = buildAddressables
+                ? AddressableAssetSettings.PlayerBuildOption.BuildWithPlayer
+                : AddressableAssetSettings.PlayerBuildOption.DoNotBuildWithPlayer;
             if (cleanContent)
+            {
+                if (target == BuildTarget.WebGL && Directory.Exists(outputPath))
+                    Directory.Delete(outputPath, true);
                 CleanAddressablePlayerContent();
+            }
             if (purgeCache)
                 PurgeBuildCache();
-            BuildReport report = BuildPipeline.BuildPlayer(options);
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(options);
+            }
+            finally
+            {
+                settings.BuildAddressablesWithPlayerBuild = preChangeBuildOption;
+            }
             if (generateMapServerDockerfile)
                 GenerateMapServerDockerfile(outputPath, exeName, mapServerPortInDockerfile);
             Debug.Log($"Build {target}, {subTarget}, v.{bundleVersion}({versionCode}), aa profile: {addressableProfileName}\nResult: {report.summary.result}");
-            settings.BuildAddressablesWithPlayerBuild = preChangeBuildOption;
+            if (report.summary.result != BuildResult.Succeeded)
+            {
+                if (Application.isBatchMode)
+                    EditorApplication.Exit(1);
+                return;
+            }
 #endif
-            EditorApplication.Exit(0);
+            if (Application.isBatchMode)
+                EditorApplication.Exit(0);
         }
 
         public static void BuildWindows64Server()
@@ -165,6 +206,60 @@ namespace MultiplayerARPG
             Build(BuildTarget.StandaloneLinux64, StandaloneBuildSubtarget.Server);
         }
 
+        [MenuItem("Tools/Build macOS Server", priority = 1999)]
+        public static void BuildMacOSServerFromMenu()
+        {
+            string projectPath = Directory.GetParent(Application.dataPath).FullName;
+            string outputPath = Path.Combine(projectPath, "Builds", "server");
+            Build(BuildTarget.StandaloneOSX, StandaloneBuildSubtarget.Player, outputPath, false, "server.app");
+        }
+
+        [MenuItem("Tools/Build macOS Server Content", priority = 2000)]
+        public static void BuildMacOSServerContentFromMenu()
+        {
+#if DISABLE_ADDRESSABLES
+            Debug.LogError("Addressables are disabled for this build.");
+#else
+            BuildTarget target = BuildTarget.StandaloneOSX;
+            if (EditorUserBuildSettings.activeBuildTarget != target)
+            {
+                BuildTargetGroup targetGroup = BuildPipeline.GetBuildTargetGroup(target);
+                if (!EditorUserBuildSettings.SwitchActiveBuildTarget(targetGroup, target))
+                {
+                    Debug.LogError($"Failed to switch active build target to {target}.");
+                    return;
+                }
+            }
+
+            AssetEditorMenu.ValidateGameDataAndPrefabs();
+            AddressableAssetSettings settings = AddressableAssetSettingsDefaultObject.Settings;
+            string profileId = settings.profileSettings.GetProfileId("Default");
+            if (!string.IsNullOrEmpty(profileId))
+                settings.activeProfileId = profileId;
+
+            AddressableAssetSettings.BuildPlayerContent(out AddressablesPlayerBuildResult result);
+            if (!string.IsNullOrEmpty(result.Error))
+            {
+                Debug.LogError($"Failed to build macOS server Addressables: {result.Error}");
+                return;
+            }
+
+            string sourcePath = Path.GetDirectoryName(result.OutputPath);
+            string projectPath = Directory.GetParent(Application.dataPath).FullName;
+            string destinationPath = Path.Combine(projectPath, "Builds", "server", "server.app", "Contents", "Resources", "Data", "StreamingAssets", "aa");
+            if (string.IsNullOrEmpty(sourcePath) || !Directory.Exists(sourcePath))
+            {
+                Debug.LogError($"Addressables output was not found: {sourcePath}");
+                return;
+            }
+
+            if (Directory.Exists(destinationPath))
+                Directory.Delete(destinationPath, true);
+            FileUtil.CopyFileOrDirectory(sourcePath, destinationPath);
+            Debug.Log($"Built macOS server Addressables and copied them to {destinationPath}");
+#endif
+        }
+
         public static void BuildAndroid()
         {
             Build(BuildTarget.Android, StandaloneBuildSubtarget.Player);
@@ -173,6 +268,30 @@ namespace MultiplayerARPG
         public static void BuildiOS()
         {
             Build(BuildTarget.iOS, StandaloneBuildSubtarget.Player);
+        }
+
+        public static void BuildWebGL()
+        {
+            Build(BuildTarget.WebGL, StandaloneBuildSubtarget.Player);
+        }
+
+        [MenuItem("Tools/Build WebGL", priority = 2000)]
+        public static void BuildWebGLFromMenu()
+        {
+            BuildWebGLFromMenu(true);
+        }
+
+        [MenuItem("Tools/Build WebGL Fast (No Clean)", priority = 2001)]
+        public static void BuildWebGLFastFromMenu()
+        {
+            BuildWebGLFromMenu(false);
+        }
+
+        private static void BuildWebGLFromMenu(bool cleanContent)
+        {
+            string projectPath = Directory.GetParent(Application.dataPath).FullName;
+            string outputPath = Path.Combine(projectPath, "Builds", "WebGL");
+            Build(BuildTarget.WebGL, StandaloneBuildSubtarget.Player, outputPath, cleanContent);
         }
 
         public static void CleanAddressablePlayerContent()
