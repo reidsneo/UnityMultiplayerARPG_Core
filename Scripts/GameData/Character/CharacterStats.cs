@@ -9,62 +9,113 @@ namespace MultiplayerARPG
     public partial struct CharacterStats
     {
         public static readonly CharacterStats Empty = new CharacterStats();
+        [CharacterStatTextGen(false)]
         public float hp;
+        [CharacterStatTextGen(false)]
         public float hpRecovery;
+        [CharacterStatTextGen(true)]
         public float hpLeechRate;
+        [CharacterStatTextGen(false)]
         public float mp;
+        [CharacterStatTextGen(false)]
         public float mpRecovery;
+        [CharacterStatTextGen(true)]
         public float mpLeechRate;
+        [CharacterStatTextGen(false)]
         public float stamina;
+        [CharacterStatTextGen(false)]
         public float staminaRecovery;
+        [CharacterStatTextGen(true)]
         public float staminaLeechRate;
+        [CharacterStatTextGen(false)]
         public float food;
+        [CharacterStatTextGen(false)]
         public float water;
+        [CharacterStatTextGen(false)]
         public float accuracy;
+        [CharacterStatTextGen(false)]
         public float evasion;
+        [CharacterStatTextGen("criticalRate", true)]
         public float criRate;
+        [CharacterStatTextGen("criticalDamageRate", true)]
         public float criDmgRate;
+        [CharacterStatTextGen(true)]
         public float blockRate;
+        [CharacterStatTextGen("blockDamageRate", true)]
         public float blockDmgRate;
+        [CharacterStatTextGen(false)]
         public float moveSpeed;
+        [CharacterStatTextGen(false)]
         public float sprintSpeed;
+        [CharacterStatTextGen("attackSpeed", false)]
         public float atkSpeed;
+        [CharacterStatTextGen("weight", false)]
         public float weightLimit;
+        [CharacterStatTextGen("slot", false)]
         public float slotLimit;
+        [CharacterStatTextGen(true)]
         public float goldRate;
+        [CharacterStatTextGen(true)]
         public float expRate;
+        [CharacterStatTextGen(true)]
         public float itemDropRate;
+        [CharacterStatTextGen(false)]
         public float jumpHeight;
+        [CharacterStatTextGen(true)]
         public float headDamageAbsorbs;
+        [CharacterStatTextGen(true)]
         public float bodyDamageAbsorbs;
+        [CharacterStatTextGen(true)]
         public float fallDamageAbsorbs;
+        [CharacterStatTextGen(true)]
         public float gravityRate;
+        [CharacterStatTextGen(false)]
         public float protectedSlotLimit;
         [FormerlySerializedAs("ammoCapacity")]
+        [CharacterStatTextGen(false)]
         public float ammoCapacityModifier;
+        [CharacterStatTextGen(true)]
         public float ammoCapacityRate;
+        [CharacterStatTextGen(false)]
         public float recoilModifier;
+        [CharacterStatTextGen(false)]
         public float recoilYawModifier;
+        [CharacterStatTextGen(false)]
         public float recoilRollModifier;
+        [CharacterStatTextGen(true)]
         public float recoilRate;
+        [CharacterStatTextGen(true)]
         public float recoilYawRate;
+        [CharacterStatTextGen(true)]
         public float recoilRollRate;
-        [FormerlySerializedAs("rateOfFire")]
+        [CharacterStatTextGen(false)]
         public float rateOfFireModifier;
+        [CharacterStatTextGen(true)]
         public float rateOfFireRate;
         [FormerlySerializedAs("reloadDuration")]
+        [CharacterStatTextGen(false)]
         public float reloadDurationModifier;
+        [CharacterStatTextGen(true)]
         public float reloadDurationRate;
         [FormerlySerializedAs("fireSpreadRange")]
+        [CharacterStatTextGen(false)]
         public float fireSpreadRangeModifier;
+        [CharacterStatTextGen(true)]
         public float fireSpreadRangeRate;
         [FormerlySerializedAs("fireSpread")]
+        [CharacterStatTextGen(false)]
         public float fireSpreadModifier;
+        [CharacterStatTextGen(true)]
         public float fireSpreadRate;
+        [CharacterStatTextGen(false)]
         public float decreaseFoodDecreation;
+        [CharacterStatTextGen(false)]
         public float decreaseWaterDecreation;
+        [CharacterStatTextGen(false)]
         public float decreaseStaminaDecreation;
+        [CharacterStatTextGen(true)]
         public float buyItemPriceRate;
+        [CharacterStatTextGen(true)]
         public float sellItemPriceRate;
 
         public static CharacterStats operator +(CharacterStats a, CharacterStats b)

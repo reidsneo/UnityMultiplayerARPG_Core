@@ -147,6 +147,16 @@ namespace MultiplayerARPG
         public IPhysicFunctions AttackPhysicFunctions { get; protected set; }
         public IPhysicFunctions FindPhysicFunctions { get; protected set; }
 
+        public override int EntityId
+        {
+            get
+            {
+                if (MetaDataId != 0)
+                    return MetaDataId;
+                return HashAssetId;
+            }
+            set { }
+        }
         public override bool IsInvincible { get { return base.IsInvincible || RespawnInvincibleCountDown > 0f; } set { base.IsInvincible = value; } }
         public override int MaxHp { get { return CachedData.MaxHp; } }
         public int MaxMp { get { return CachedData.MaxMp; } }
@@ -872,15 +882,6 @@ namespace MultiplayerARPG
             return IsPlayingAttackOrUseSkillAnimation() || IsPlayingReloadAnimation();
         }
 
-        public float GetAttackSpeed()
-        {
-            float atkSpeed = CachedData.AtkSpeed;
-            // Minimum attack speed is 0.1
-            if (atkSpeed <= 0.1f)
-                atkSpeed = 0.1f;
-            return atkSpeed;
-        }
-
         public override bool IsHide()
         {
             return CachedData.IsHide;
@@ -912,6 +913,11 @@ namespace MultiplayerARPG
 
         public bool IsPositionInFov(Vector3 origin, float fov, Vector3 position)
         {
+            if (Movement.GetMovementBounds().Contains(position))
+            {
+                // Very close to target, determine that it is in fov
+                return true;
+            }
             if (CurrentGameInstance.DimensionType == DimensionType.Dimension2D)
                 return origin.GetVector2().IsPositionInFov2D(fov, position, Direction2D);
             return origin.IsPositionInFov3D(fov, position, EntityTransform.forward);
@@ -1111,14 +1117,6 @@ namespace MultiplayerARPG
                     model.GetLeftHandReloadAnimation(skillOrWeaponTypeDataId, out animSpeedRate, out triggerDurations, out totalDuration);
                     break;
             }
-        }
-
-        public float GetAnimSpeedRate(AnimActionType animActionType)
-        {
-            if (animActionType == AnimActionType.AttackRightHand ||
-                animActionType == AnimActionType.AttackLeftHand)
-                return GetAttackSpeed();
-            return 1f;
         }
         #endregion
 

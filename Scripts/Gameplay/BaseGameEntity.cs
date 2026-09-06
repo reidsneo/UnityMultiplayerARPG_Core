@@ -27,32 +27,8 @@ namespace MultiplayerARPG
 
         public virtual int EntityId
         {
-            get
-            {
-                if (MetaDataId != 0)
-                    return MetaDataId;
-                return HashAssetId;
-            }
+            get { return HashAssetId; }
             set { }
-        }
-
-        [SerializeField]
-        protected SyncFieldInt syncMetaDataId = new SyncFieldInt();
-        private int _metaDataId;
-        public int MetaDataId
-        {
-            get
-            {
-                if (syncMetaDataId.Value != 0)
-                    return syncMetaDataId.Value;
-                return _metaDataId;
-            }
-            set
-            {
-                if (CurrentGameManager.IsServer)
-                    syncMetaDataId.Value = value;
-                _metaDataId = value;
-            }
         }
 
         public bool ForceHide { get; set; }
@@ -78,6 +54,11 @@ namespace MultiplayerARPG
             get { return entityTitles; }
         }
 
+        public virtual string EntityTitle
+        {
+            get { return Language.GetText(entityTitles, entityTitle); }
+        }
+
         [Category(100, "Sync Fields", false)]
         [SerializeField]
         protected SyncFieldString syncTitle = new SyncFieldString();
@@ -85,6 +66,7 @@ namespace MultiplayerARPG
         {
             get { return syncTitle; }
         }
+
         public string Title
         {
             get { return !string.IsNullOrEmpty(syncTitle.Value) ? syncTitle.Value : EntityTitle; }
@@ -106,11 +88,6 @@ namespace MultiplayerARPG
         public GameObject[] NonOwnerObjects
         {
             get { return nonOwnerObjects; }
-        }
-
-        public virtual string EntityTitle
-        {
-            get { return Language.GetText(entityTitles, entityTitle); }
         }
 
         [Category(2, "Components")]
@@ -472,7 +449,6 @@ namespace MultiplayerARPG
 
         protected virtual void SetupNetElements()
         {
-            syncMetaDataId.syncMode = LiteNetLibSyncFieldMode.ServerToClients;
             syncTitle.syncMode = LiteNetLibSyncFieldMode.ServerToClients;
             syncTitle.redundancyCount = 0;
             syncOverrideInput.syncMode = LiteNetLibSyncFieldMode.ServerToOwnerClient;

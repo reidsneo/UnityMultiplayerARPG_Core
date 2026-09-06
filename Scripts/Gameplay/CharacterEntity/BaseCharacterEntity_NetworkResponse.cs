@@ -47,6 +47,7 @@ namespace MultiplayerARPG
         /// </summary>
         /// <param name="objectId"></param>
         /// <param name="itemsContainerIndex"></param>
+        /// <param name="amount"></param>
         [ServerRpc]
         protected virtual void CmdPickupItemFromContainer(uint objectId, int itemsContainerIndex, int amount)
         {
@@ -58,6 +59,12 @@ namespace MultiplayerARPG
             {
                 // Can't find the entity
                 GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_INVALID_DATA);
+                return;
+            }
+
+            if (itemsContainerIndex < 0 || itemsContainerIndex >= itemsContainerEntity.Items.Count)
+            {
+                GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_INVALID_ITEM_INDEX);
                 return;
             }
 
@@ -73,23 +80,33 @@ namespace MultiplayerARPG
                 return;
             }
 
-            if (itemsContainerIndex < 0 || itemsContainerIndex >= itemsContainerEntity.Items.Count)
-            {
-                GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_INVALID_ITEM_INDEX);
-                return;
-            }
+            RewardGivenType rewardGivenType = itemsContainerEntity.GivenType;
 
             CharacterItem pickingItem = itemsContainerEntity.Items[itemsContainerIndex].Clone();
-            if (amount < 0)
+            if (amount <= 0 || amount > pickingItem.amount)
                 amount = pickingItem.amount;
             pickingItem.amount = amount;
-            if (this.IncreasingItemsWillOverwhelming(pickingItem.dataId, pickingItem.amount))
-            {
-                GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_WILL_OVERWHELMING);
-                return;
-            }
 
-            this.IncreaseItems(pickingItem, characterItem => OnRewardItem(itemsContainerEntity.GivenType, characterItem));
+            if (CurrentGameInstance.GoldDropRepresentItem != null && pickingItem.dataId == CurrentGameInstance.GoldDropRepresentItem.DataId)
+            {
+                CurrentGameplayRule.RewardGold(this, pickingItem.amount, 1f, rewardGivenType, 1, 1, out int rewardedGold);
+                OnRewardGold(rewardGivenType, rewardedGold);
+            }
+            else if (CurrentGameInstance.ExpDropRepresentItem != null && pickingItem.dataId == CurrentGameInstance.ExpDropRepresentItem.DataId)
+            {
+                bool isLevelUp = CurrentGameplayRule.RewardExp(this, pickingItem.amount, 1f, rewardGivenType, 1, 1, out int rewardedGold);
+                OnRewardExp(rewardGivenType, rewardedGold, isLevelUp);
+            }
+            else
+            {
+                if (this.IncreasingItemsWillOverwhelming(pickingItem.dataId, pickingItem.amount))
+                {
+                    GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_WILL_OVERWHELMING);
+                    return;
+                }
+
+                this.IncreaseItems(pickingItem, characterItem => OnRewardItem(itemsContainerEntity.GivenType, characterItem));
+            }
             itemsContainerEntity.Items.DecreaseItemsByIndex(itemsContainerIndex, amount, false, true);
             itemsContainerEntity.PickedUp();
             this.FillEmptySlots();
@@ -126,16 +143,32 @@ namespace MultiplayerARPG
                 return;
             }
 
+            RewardGivenType rewardGivenType = itemsContainerEntity.GivenType;
+
             while (itemsContainerEntity.Items.Count > 0)
             {
                 CharacterItem pickingItem = itemsContainerEntity.Items[0];
-                if (this.IncreasingItemsWillOverwhelming(pickingItem.dataId, pickingItem.amount))
-                {
-                    GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_WILL_OVERWHELMING);
-                    break;
-                }
 
-                this.IncreaseItems(pickingItem, characterItem => OnRewardItem(itemsContainerEntity.GivenType, characterItem));
+                if (CurrentGameInstance.GoldDropRepresentItem != null && pickingItem.dataId == CurrentGameInstance.GoldDropRepresentItem.DataId)
+                {
+                    CurrentGameplayRule.RewardGold(this, pickingItem.amount, 1f, rewardGivenType, 1, 1, out int rewardedGold);
+                    OnRewardGold(rewardGivenType, rewardedGold);
+                }
+                else if (CurrentGameInstance.ExpDropRepresentItem != null && pickingItem.dataId == CurrentGameInstance.ExpDropRepresentItem.DataId)
+                {
+                    bool isLevelUp = CurrentGameplayRule.RewardExp(this, pickingItem.amount, 1f, rewardGivenType, 1, 1, out int rewardedGold);
+                    OnRewardExp(rewardGivenType, rewardedGold, isLevelUp);
+                }
+                else
+                {
+                    if (this.IncreasingItemsWillOverwhelming(pickingItem.dataId, pickingItem.amount))
+                    {
+                        GameInstance.ServerGameMessageHandlers.SendGameMessage(ConnectionId, UITextKeys.UI_ERROR_WILL_OVERWHELMING);
+                        break;
+                    }
+
+                    this.IncreaseItems(pickingItem, characterItem => OnRewardItem(rewardGivenType, characterItem));
+                }
                 itemsContainerEntity.Items.RemoveAt(0);
             }
             itemsContainerEntity.PickedUp();

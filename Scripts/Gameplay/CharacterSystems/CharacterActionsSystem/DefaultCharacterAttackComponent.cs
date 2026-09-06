@@ -141,7 +141,8 @@ namespace MultiplayerARPG
             MovementRestrictionWhileAttacking = Entity.GetMovementRestrictionWhileAttacking(weaponItem);
 
             // Get play speed multiplier will use it to play animation faster or slower based on attack speed stats
-            animSpeedRate *= Entity.GetAnimSpeedRate(AnimActionType);
+            animSpeedRate *= entityCaches.AtkSpeed;
+            animSpeedRate = Mathf.Clamp(animSpeedRate, 0.1f, animSpeedRate);
 
             if (IsServer)
             {
