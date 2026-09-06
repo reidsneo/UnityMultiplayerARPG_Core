@@ -445,6 +445,11 @@ namespace MultiplayerARPG
             {
                 if (CacheNavMeshAgent.enabled && !CacheNavMeshAgent.isOnNavMesh)
                 {
+                    // MMO Rust Server port: if the agent failed to create
+                    // ("no valid NavMesh" at spawn, surface data loads later),
+                    // recreate the native agent before warping onto the mesh.
+                    CacheNavMeshAgent.enabled = false;
+                    CacheNavMeshAgent.enabled = true;
                     if (NavMesh.SamplePosition(EntityTransform.position, out NavMeshHit hit, 100f, NavMesh.AllAreas))
                         CacheNavMeshAgent.Warp(hit.position);
                 }

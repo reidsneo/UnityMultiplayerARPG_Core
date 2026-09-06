@@ -14,8 +14,19 @@ namespace MultiplayerARPG
             {
                 for (int i = 0; i < nodes.Count; ++i)
                 {
-                    nodes[i].name = name + " " + i;
-                    dialogs.Add(nodes[i] as BaseNpcDialog);
+                    // A graph can retain a missing node reference when an asset is
+                    // moved or a sub-asset is deleted.  Ignore it so spawning one
+                    // NPC cannot abort map loading for every client.
+                    Node node = nodes[i];
+                    if (node == null)
+                        continue;
+
+                    BaseNpcDialog dialog = node as BaseNpcDialog;
+                    if (dialog == null)
+                        continue;
+
+                    node.name = name + " " + i;
+                    dialogs.Add(dialog);
                 }
             }
             return dialogs;

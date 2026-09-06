@@ -175,6 +175,7 @@ namespace MultiplayerARPG
         {
             base.RegisterMessages();
             RegisterHandlerMessages();
+            MMORPGKitTcgBattleService.GetOrCreate(this).RegisterProtocol();
             RegisterRequestToServer<EmptyMessage, EmptyMessage>(GameNetworkingConsts.SafeDisconnect, HandleSafeDisconnectRequest, HandleSafeDisconnectResponse);
             // Keeping `RegisterClientMessages` and `RegisterServerMessages` for backward compatibility, can use any of below dev extension methods
             this.InvokeInstanceDevExtMethods("RegisterClientMessages");

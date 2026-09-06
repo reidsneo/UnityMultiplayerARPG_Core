@@ -77,6 +77,7 @@ namespace MultiplayerARPG
         protected long _acceptedPositionTimestamp;
         protected MovementState _acceptedMovementStateBeforeStopped;
         protected ExtraMovementState _acceptedExtraMovementStateBeforeStopped;
+        private float _largeCorrectionStartedAt = -1f;
 
         // Server validate codes
         private Vector3? _acceptedPosition = null;
@@ -117,8 +118,22 @@ namespace MultiplayerARPG
 
         private void OnEnable()
         {
-            CacheNavMeshAgent.enabled = true;
+            // MMO: enabling a NavMeshAgent whose transform is far from the
+            // baked mesh makes Unity log "Failed to create agent..." and leave
+            // the component disabled — previously this also aborted the update
+            // registration. Register first; enable the agent only when a
+            // NavMesh is actually nearby. Off-mesh spawns are recovered by
+            // ReadServerStateAtClient instead (it samples + warps from the
+            // server's ground-snapped movement states).
             UpdateManager.Register(this);
+            if (CacheNavMeshAgent.enabled)
+                return;
+            UnityEngine.AI.NavMeshHit mmoNavHit;
+            if (UnityEngine.AI.NavMesh.SamplePosition(
+                    EntityTransform.position, out mmoNavHit, 10f, CacheNavMeshAgent.areaMask))
+            {
+                CacheNavMeshAgent.enabled = true;
+            }
         }
 
         private void OnDisable()
@@ -611,8 +626,51 @@ namespace MultiplayerARPG
             }
             _movementForceAppliers.Clear();
             _movementForceAppliers.AddRange(movementForceAppliers);
+            // The Rust simulation currently follows the exported collision
+            // surface while this component follows Unity's baked NavMesh.
+            // Those surfaces can differ by a small amount. Project ordinary
+            // remote movement onto the client NavMesh once per received state
+            // so a valid server walk never becomes a partial/invalid client
+            // path followed by a corrective warp.
+            Vector3 remoteNavPosition = position;
+            UnityEngine.AI.NavMeshHit remoteNavHit = default;
+            bool hasRemoteNavPosition = false;
+            if (!IsOwnerClient)
+            {
+                hasRemoteNavPosition = UnityEngine.AI.NavMesh.SamplePosition(
+                    position, out remoteNavHit, 10f, CacheNavMeshAgent.areaMask);
+            }
+            if (hasRemoteNavPosition)
+                remoteNavPosition = remoteNavHit.position;
+            // MMO: a server-owned remote agent can instantiate off the NavMesh
+            // (server ground sampling differs slightly from the baked mesh).
+            // Unity disables the NavMeshAgent in that case ("Failed to create
+            // agent..."), which makes every later SetMovePaths no-op and the
+            // character only snap-moves every `snapThreshold` meters. Re-enable
+            // and sample the nearest NavMesh point (the server Y can be off
+            // the baked mesh when map geometry export is approximate), then
+            // Warp there so agent pathing activates.
+            if (hasRemoteNavPosition && !CacheNavMeshAgent.isOnNavMesh)
+            {
+                // Move the transform onto the NavMesh BEFORE enabling the
+                // agent: enabling an off-mesh agent fails and leaves the
+                // component in an enabled-but-invalid native state. Recreate
+                // it even when `enabled` is already true; otherwise Warp()
+                // remains a no-op and the remote actor only appears to move
+                // when a later correction snaps its Transform.
+                if (CacheNavMeshAgent.enabled)
+                    CacheNavMeshAgent.enabled = false;
+                EntityTransform.position = remoteNavPosition;
+                CacheNavMeshAgent.enabled = true;
+                if (CacheNavMeshAgent.isOnNavMesh)
+                    CacheNavMeshAgent.Warp(remoteNavPosition);
+            }
+            // No NavMesh within 10m: keep the transform where it is rather
+            // than tracking a possibly-under-terrain server Y (invisible
+            // entity). The server position will recover on later states.
             if (movementState.Has(MovementState.IsTeleport))
             {
+                _largeCorrectionStartedAt = -1f;
                 // Server requested to teleport
                 if (TeleportPreparer != null)
                     await TeleportPreparer.PrepareToTeleport(position, Quaternion.Euler(0f, yAngle, 0f));
@@ -623,19 +681,45 @@ namespace MultiplayerARPG
                 // Prepare time
                 long deltaTime = _acceptedPositionTimestamp > 0 ? (peerTimestamp - _acceptedPositionTimestamp) : 0;
                 float unityDeltaTime = (float)(deltaTime * TIMESTAMP_TO_UNITY_TIME_MULTIPLIER);
-                if (Vector3.Distance(position, EntityTransform.position) >= snapThreshold)
+                float correctionDistance = Vector3.Distance(
+                    hasRemoteNavPosition ? remoteNavPosition : position,
+                    EntityTransform.position);
+                if (correctionDistance >= snapThreshold)
                 {
-                    // Snap character to the position if character is too far from the position
+                    // A delayed or coalesced WebSocket state can be more than
+                    // snapThreshold away even though this is ordinary walking.
+                    // Follow the authoritative destination first and only warp
+                    // when the error remains large for a sustained interval.
                     if (movementSecure == MovementSecure.ServerAuthoritative || !IsOwnerClient)
                     {
-                        EntityTransform.eulerAngles = new Vector3(0, yAngle, 0);
-                        CacheNavMeshAgent.Warp(position);
+                        if (_largeCorrectionStartedAt < 0f)
+                            _largeCorrectionStartedAt = Time.unscaledTime;
+
+                        if (!IsOwnerClient && hasRemoteNavPosition)
+                        {
+                            RemoteTurnSimulation(yAngle, unityDeltaTime);
+                            SetMovePaths(remoteNavPosition);
+                        }
+
+                        if (hasRemoteNavPosition &&
+                            Time.unscaledTime - _largeCorrectionStartedAt >= 0.5f)
+                        {
+                            EntityTransform.eulerAngles = new Vector3(0, yAngle, 0);
+                            if (CacheNavMeshAgent.isOnNavMesh)
+                                CacheNavMeshAgent.Warp(remoteNavPosition);
+                            _largeCorrectionStartedAt = -1f;
+                        }
                     }
                 }
-                else if (!IsOwnerClient)
+                else if (!IsOwnerClient && hasRemoteNavPosition)
                 {
+                    _largeCorrectionStartedAt = -1f;
                     RemoteTurnSimulation(yAngle, unityDeltaTime);
-                    SetMovePaths(position);
+                    SetMovePaths(remoteNavPosition);
+                }
+                else
+                {
+                    _largeCorrectionStartedAt = -1f;
                 }
                 if (movementState.HasDirectionMovement())
                 {

@@ -264,6 +264,14 @@ namespace MultiplayerARPG
         /// <param name="menuIndex"></param>
         /// <returns></returns>
         public abstract UniTask GoToNextDialog(BasePlayerCharacterEntity characterEntity, byte menuIndex);
+        /// <summary>
+        /// Allows terminal dialog types to execute server-only behavior when a menu
+        /// enters them. Return false to close the regular NPC dialog afterwards.
+        /// </summary>
+        public virtual UniTask<bool> OnEnterServer(BasePlayerCharacterEntity characterEntity, NpcEntity npcEntity)
+        {
+            return UniTask.FromResult(true);
+        }
         protected abstract void SetDialogByPort(NodePort from, NodePort to);
         public abstract bool IsShop { get; }
 

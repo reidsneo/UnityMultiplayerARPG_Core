@@ -9,6 +9,8 @@ namespace MultiplayerARPG
         {
             if (type == typeof(NpcDialog))
                 return base.GetNodeMenuName(type).Replace("Dialog/", "");
+            else if (type == typeof(CardBattleNpcDialog))
+                return "Card Battle";
             else
                 return null;
         }

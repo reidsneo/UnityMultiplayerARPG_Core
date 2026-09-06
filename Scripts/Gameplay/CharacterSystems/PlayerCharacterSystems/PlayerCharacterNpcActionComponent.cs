@@ -79,6 +79,8 @@ namespace MultiplayerARPG
                 else
                     npcDialog = null;
             }
+            if (npcDialog != null && !await npcDialog.OnEnterServer(Entity, npc))
+                npcDialog = null;
             CurrentNpcEntity = npc;
             CurrentNpcDialog = npcDialog;
         }
