@@ -13,11 +13,11 @@ namespace MultiplayerARPG
 
             if ((target as NpcDialog).graph == null)
             {
-                hiddenFields.Add("graph");
-                hiddenFields.Add("position");
-                hiddenFields.Add("ports");
+                _hiddenFields.Add("graph");
+                _hiddenFields.Add("position");
+                _hiddenFields.Add("ports");
             }
-            hiddenFields.Add("input");
+            _hiddenFields.Add("input");
 
             // Normal
             ShowOnEnum(nameof(npcDialog.type), nameof(NpcDialogType.Normal), nameof(npcDialog.menus));
