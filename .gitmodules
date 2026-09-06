@@ -54,3 +54,15 @@
 	path = UpdateManager
 	url = https://github.com/insthync/unity-update-manager.git
 	branch = main
+[submodule "AgentsNavigation"]
+	path = AgentsNavigation
+	url = https://github.com/suriyun-mmorpg/UnityMultiplayerARPG_AgentsNavigationEntityMovement.git
+	branch = main
+[submodule "Cinemachine"]
+	path = Cinemachine
+	url = https://github.com/reidsneo/UnityMultiplayerARPG_Cinemachine.git
+	branch = main
+[submodule "MMO"]
+	path = MMO
+	url = https://github.com/suriyun-mmorpg/UnityMultiplayerARPG_MMO.git
+	branch = main
