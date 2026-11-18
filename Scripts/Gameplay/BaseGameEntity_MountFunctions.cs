@@ -1,5 +1,6 @@
 ﻿using Cysharp.Threading.Tasks;
 using LiteNetLibManager;
+using System.Collections.Generic;
 using System.Threading;
 using UnityEngine;
 
@@ -12,6 +13,7 @@ namespace MultiplayerARPG
         public byte PassengingVehicleSeatIndex { get; private set; }
 
         private IVehicleEntity _passengingVehicleEntity = null;
+        private readonly List<(Collider passenger, Collider vehicle)> _ignoredVehicleCollisions = new List<(Collider, Collider)>();
         public IVehicleEntity PassengingVehicleEntity
         {
             get
@@ -222,8 +224,36 @@ namespace MultiplayerARPG
 
         public virtual void SetPassengingVehicle(byte seatIndex, IVehicleEntity vehicleEntity)
         {
+            if (_passengingVehicleEntity != vehicleEntity || (vehicleEntity.IsNull() && _ignoredVehicleCollisions.Count > 0))
+            {
+                foreach (var pair in _ignoredVehicleCollisions)
+                {
+                    if (pair.passenger != null && pair.vehicle != null)
+                        Physics.IgnoreCollision(pair.passenger, pair.vehicle, false);
+                }
+                _ignoredVehicleCollisions.Clear();
+                if (!vehicleEntity.IsNull())
+                {
+                    // A seated character must not push its own mount, even
+                    // when its prefab uses a different layer than playerLayer.
+                    var passengers = GetComponentsInChildren<Collider>(true);
+                    var vehicleColliders = vehicleEntity.Entity.GetComponentsInChildren<Collider>(true);
+                    foreach (var passenger in passengers)
+                    {
+                        foreach (var vehicle in vehicleColliders)
+                        {
+                            if (passenger == vehicle || passenger.isTrigger || vehicle.isTrigger || Physics.GetIgnoreCollision(passenger, vehicle))
+                                continue;
+                            Physics.IgnoreCollision(passenger, vehicle, true);
+                            _ignoredVehicleCollisions.Add((passenger, vehicle));
+                        }
+                    }
+                }
+            }
             PassengingVehicleSeatIndex = seatIndex;
             PassengingVehicleEntity = vehicleEntity;
+            // Detach RPC and teleport can arrive in the same network update.
+            UpdateMovementEnabling();
         }
         public void CallCmdEnterVehicle(uint objectId, byte seatIndex)
         {

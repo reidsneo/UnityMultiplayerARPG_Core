@@ -34,6 +34,7 @@ namespace MultiplayerARPG
         public LiteNetLibTransform NetworkedTransform { get; protected set; }
         public NavMeshAgent CacheNavMeshAgent { get; protected set; }
         public IEntityTeleportPreparer TeleportPreparer { get; protected set; }
+        public event System.Action TeleportStarted;
         public bool IsPreparingToTeleport { get { return TeleportPreparer != null && TeleportPreparer.IsPreparingToTeleport; } }
         public float StoppingDistance
         {
@@ -359,6 +360,9 @@ namespace MultiplayerARPG
 
         protected async UniTask OnTeleport(Vector3 position, Quaternion rotation, bool stillMoveAfterTeleport)
         {
+            // Cancel transient owner impulses even when the warp is tiny or
+            // there is no asynchronous teleport preparer.
+            TeleportStarted?.Invoke();
             if (Vector3.Distance(position, EntityTransform.position) <= MIN_DISTANCE_TO_TELEPORT)
             {
                 // Too close to teleport
@@ -374,13 +378,17 @@ namespace MultiplayerARPG
                 await TeleportPreparer.PrepareToTeleport(position, rotation);
             }
             // Move character to target position
-            Vector3 beforeWarpDest = CacheNavMeshAgent.destination;
-            CacheNavMeshAgent.Warp(position);
-            if (!stillMoveAfterTeleport && CacheNavMeshAgent.isOnNavMesh)
+            bool hasAgent = CacheNavMeshAgent.isActiveAndEnabled;
+            Vector3 beforeWarpDest = hasAgent && CacheNavMeshAgent.isOnNavMesh ? CacheNavMeshAgent.destination : position;
+            // Remote observers do not simulate an agent; a newly detached
+            // owner may also be off-mesh until the authoritative warp lands.
+            if (!hasAgent || !CacheNavMeshAgent.Warp(position))
+                EntityTransform.position = position;
+            if (!stillMoveAfterTeleport && hasAgent && CacheNavMeshAgent.isOnNavMesh)
             {
                 CacheNavMeshAgent.isStopped = true;
             }
-            if (stillMoveAfterTeleport && CacheNavMeshAgent.isOnNavMesh)
+            if (stillMoveAfterTeleport && hasAgent && CacheNavMeshAgent.isOnNavMesh)
             {
                 CacheNavMeshAgent.SetDestination(beforeWarpDest);
             }

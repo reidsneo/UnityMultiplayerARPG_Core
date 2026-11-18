@@ -178,7 +178,12 @@ namespace MultiplayerARPG
                     {
                         QuestTask task = randomTask.tasks[j];
                         NpcEntity npcEntity = task.npcEntity;
-                        if (npcEntity == null)
+                        // Asset callbacks have no guaranteed order. Never
+                        // replace a valid task id with the hash of an NPC
+                        // prefab whose network identity has not initialized.
+                        if (npcEntity == null || npcEntity.Identity == null
+                            || string.IsNullOrWhiteSpace(npcEntity.Identity.AssetId)
+                            || npcEntity.Identity.AssetId == "0")
                             continue;
                         if (task.npcEntityId != npcEntity.EntityId)
                             task.npcEntityId = npcEntity.EntityId;

@@ -346,7 +346,23 @@ namespace MultiplayerARPG
                 return;
 
             // Prepare speed
-            CacheNavMeshAgent.speed = Entity.GetMoveSpeed();
+            float prepareMoveSpeed = Entity.GetMoveSpeed();
+            // MMO/Rust-server: remote NavMesh followers chase the LIVE server
+            // position at the entity's own move speed. Equal speeds never
+            // close a deficit opened by path-reset acceleration loss or
+            // delivery hiccups, so a wandering actor can trail seconds of
+            // travel behind while walking "correctly". Ramp a bounded
+            // catch-up multiplier from the trailing distance (the stock kit
+            // leaves remote-entity speed adjustment as a TODO; the Simples
+            // family only handles the owner's RTT ramp).
+            if (!IsServer && !IsOwnerClient && CacheNavMeshAgent.hasPath)
+            {
+                float trailingDistance = Vector3.Distance(
+                    CacheNavMeshAgent.destination, EntityTransform.position);
+                if (trailingDistance > 0.25f)
+                    prepareMoveSpeed *= Mathf.Min(1f + trailingDistance * 0.5f, 2f);
+            }
+            CacheNavMeshAgent.speed = prepareMoveSpeed;
 
             ApplyMovementForceMode replaceMovementForceApplierMode = ApplyMovementForceMode.Default;
             // Update force applying
@@ -715,7 +731,21 @@ namespace MultiplayerARPG
                 {
                     _largeCorrectionStartedAt = -1f;
                     RemoteTurnSimulation(yAngle, unityDeltaTime);
-                    SetMovePaths(remoteNavPosition);
+                    // MMO/Rust-server: the 20 Hz movement stream re-paths on
+                    // every state; path recompute churn plus auto-braking
+                    // near the tiny remaining distance cuts the agent's
+                    // effective speed below the server's and opens a
+                    // trailing deficit that equal speeds never close. Only
+                    // re-path when the fresh target meaningfully moved, and
+                    // never auto-brake or stop-short of a remote target: the
+                    // stopping-distance slack belongs to the SERVER's combat
+                    // positioning and is already baked into the positions it
+                    // streams — a remote mirror must walk to them exactly.
+                    CacheNavMeshAgent.autoBraking = false;
+                    CacheNavMeshAgent.stoppingDistance = 0f;
+                    if (!CacheNavMeshAgent.hasPath
+                        || Vector3.Distance(CacheNavMeshAgent.destination, remoteNavPosition) > 0.25f)
+                        SetMovePaths(remoteNavPosition);
                 }
                 else
                 {
