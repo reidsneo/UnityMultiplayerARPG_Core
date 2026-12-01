@@ -522,6 +522,12 @@ namespace MultiplayerARPG
             if (!InputManager.GetButton("Attack"))
                 return;
 
+            // Mouse attacks must not leak through HUD buttons (including the
+            // mode toggle). Keyboard/gamepad attacks remain available when
+            // the pointer is over UI but the left mouse button is not held.
+            if (InputManager.GetMouseButton(0) && UISceneGameplay.IsPointerOverUIObject())
+                return;
+
             _isWASDAttackInputLastFrame = true;
 
             _destination = null;
