@@ -68,7 +68,8 @@ namespace MultiplayerARPG
             CacheGameplayCameraController.UpdateRotation = !isFocusInputField && !isBlockController && !_isBlockControllerLastFrame && !isPointerOverUIObject && InputManager.GetButton("CameraRotate");
             CacheGameplayCameraController.UpdateZoom = !isFocusInputField && !isBlockController && !_isBlockControllerLastFrame && !isPointerOverUIObject;
 
-            if (isFocusInputField || isBlockController || _isBlockControllerLastFrame || PlayingCharacterEntity.IsDead())
+            MovementInputBlocked = isFocusInputField || isBlockController || _isBlockControllerLastFrame || PlayingCharacterEntity.IsDead();
+            if (MovementInputBlocked)
             {
                 _isBlockControllerLastFrame = isBlockController;
                 PlayingCharacterEntity.KeyMovement(Vector3.zero, MovementState.None);
@@ -169,7 +170,7 @@ namespace MultiplayerARPG
                         equipWeaponSet = (byte)(PlayingCharacterEntity.EquipWeaponSet + 1),
                     }, ClientInventoryActions.ResponseSwitchEquipWeaponSet);
                 }
-                if (PlayingCharacterEntity.MovementState.Has(MovementState.IsUnderWater))
+                if (ExternalMovementInput || PlayingCharacterEntity.MovementState.Has(MovementState.IsUnderWater))
                 {
                     _isSprinting = false;
                     _isWalking = false;
@@ -200,9 +201,12 @@ namespace MultiplayerARPG
             // Update enemy detecting radius to attack distance
             EnemyEntityDetector.detectingRadius = PlayingCharacterEntity.GetAttackDistance(false) + distanceToLockActionTarget;
             // Update inputs
-            UpdatePointClickInput();
-            UpdateWASDInput();
-            UpdateWASDAttack();
+            if (!ExternalMovementInput)
+            {
+                UpdatePointClickInput();
+                UpdateWASDInput();
+                UpdateWASDAttack();
+            }
             UpdateQueuedSkill();
             UpdateTurnToTargetToDoAction();
 

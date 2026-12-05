@@ -36,6 +36,10 @@ namespace MultiplayerARPG
         [Header("Controller Settings")]
         [SerializeField]
         protected PlayerCharacterControllerMode controllerMode;
+        /// External locomotion owns movement/attack input, not camera, HUD,
+        /// interaction or skill handling. This is local, never a sync field.
+        public bool ExternalMovementInput { get; set; }
+        public bool MovementInputBlocked { get; private set; }
         [Tooltip("Set this to `TRUE` to find nearby enemy and follow it to attack while `Controller Mode` is `WASD`")]
         [SerializeField]
         protected bool wasdLockAttackTarget;
@@ -330,7 +334,8 @@ namespace MultiplayerARPG
             _switchEquipWeaponSetInput.OnUpdate(deltaTime);
 
             UpdateInput();
-            UpdateFollowTarget();
+            if (!ExternalMovementInput)
+                UpdateFollowTarget();
             PlayingCharacterEntity.AimPosition = PlayingCharacterEntity.GetAttackAimPosition(ref _isLeftHandAttacking);
             PlayingCharacterEntity.SetSmoothTurnSpeed(turnSmoothSpeed);
         }

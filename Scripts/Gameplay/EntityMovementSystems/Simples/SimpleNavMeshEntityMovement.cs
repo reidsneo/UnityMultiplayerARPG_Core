@@ -35,6 +35,8 @@ namespace MultiplayerARPG
         public NavMeshAgent CacheNavMeshAgent { get; protected set; }
         public IEntityTeleportPreparer TeleportPreparer { get; protected set; }
         public event System.Action TeleportStarted;
+        public bool ExternalOwnerMotion { get; private set; }
+        private float _externalMoveSpeed;
         public bool IsPreparingToTeleport { get { return TeleportPreparer != null && TeleportPreparer.IsPreparingToTeleport; } }
         public float StoppingDistance
         {
@@ -43,7 +45,41 @@ namespace MultiplayerARPG
         public MovementState MovementState { get; protected set; }
         public ExtraMovementState ExtraMovementState { get; protected set; }
         public DirectionVector2 Direction2D { get { return Vector2.down; } set { } }
-        public float CurrentMoveSpeed { get { return CacheNavMeshAgent.isStopped ? 0f : CacheNavMeshAgent.speed; } }
+        public float CurrentMoveSpeed { get { return ExternalOwnerMotion ? _externalMoveSpeed : CacheNavMeshAgent.isStopped ? 0f : CacheNavMeshAgent.speed; } }
+
+        /// Keep the existing owner transform codec and teleport handler while
+        /// an owner-only controller supplies the pose instead of the agent.
+        public bool SetExternalOwnerMotion(bool enabled)
+        {
+            if (enabled && (!IsClient || !IsOwnerClient)) return false;
+            ExternalOwnerMotion = enabled;
+            if (!enabled)
+            {
+                MovementState = MovementState.IsGrounded;
+                ExtraMovementState = ExtraMovementState.None;
+                _yAngle = _targetYAngle = EntityTransform.eulerAngles.y;
+                _lookRotationApplied = true;
+            }
+            _externalMoveSpeed = 0f;
+            _inputDirection = Vector3.zero;
+            _tempExtraMovementState = ExtraMovementState.None;
+            if (CacheNavMeshAgent != null && CacheNavMeshAgent.enabled && CacheNavMeshAgent.isOnNavMesh)
+            {
+                CacheNavMeshAgent.isStopped = true;
+                CacheNavMeshAgent.ResetPath();
+            }
+            return true;
+        }
+
+        public void SetExternalOwnerState(MovementState state, ExtraMovementState extra, float speed)
+        {
+            if (!ExternalOwnerMotion || !IsOwnerClient) return;
+            if (state != MovementState || extra != ExtraMovementState)
+                NetworkedTransform.ForceSyncOnNextTick();
+            MovementState = state;
+            ExtraMovementState = extra;
+            _externalMoveSpeed = Mathf.Max(0f, speed);
+        }
 
         // Input codes
         protected bool _isDashing;
@@ -448,6 +484,8 @@ namespace MultiplayerARPG
         public void ManagedUpdate()
         {
             if (!CanSimulateMovement())
+                return;
+            if (ExternalOwnerMotion)
                 return;
             using (s_UpdateProfilerMarker.Auto())
             {
